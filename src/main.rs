@@ -1,17 +1,21 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-//! PRINCE OF PORTUGAL - a ZX Spectrum style cinematic platformer.
-//! Mission 1: Afonso Henriques in the castle of Guimarães, 1128.
+//! PRINCE OF PORTUGAL - a cinematic platformer starring Afonso Henriques.
 mod game;
 mod level;
+mod missions;
+mod paint;
 mod pix;
 mod render;
 mod sound;
 mod splash;
 mod sprites;
+mod video;
 
 use game::{Game, Input, Outcome};
+use level::MISSION_COUNT;
 use macroquad::prelude::*;
-use pix::{c, rect, txt, txt_c, wrap, zx, VH, VW};
+use pix::{c, cola, col, draw_phys, rgb, txt, txt_c, wrap, PH, PW, VH, VW};
+use render::{panel, Assets, RoomCache};
 use sound::{Audio, Sfx};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -19,25 +23,20 @@ enum Screen {
     Loading,
     Title,
     Controls,
+    Map,
     Briefing,
     Playing,
     Tasks,
     Paused,
     GameOver,
     Victory,
-    WorldMap,
+    Ending,
 }
-
-const BRIEFING: &str = "GUIMARÃES, JUNE 1128.\n\n\
-COUNT FERNÃO PERES DE TRAVA RULES THE COUNTY OF PORTUCALE AND HIS MEN HOLD THE CASTLE OF GUIMARÃES. \
-THEY HAVE THROWN YOU, YOUNG AFONSO HENRIQUES, INTO THE DUNGEON.\n\n\
-RECOVER YOUR SWORD, FIND THE KEY OF THE KEEP, TAKE THE BANNER OF PORTUGAL AND DEFEAT TRAVA. \
-THEN THE CASTLE GATE WILL OPEN... AND A KINGDOM WILL BE BORN.";
 
 const CONTROLS: [(&str, &str); 10] = [
     ("LEFT/RIGHT, A/D", "RUN"),
     ("SHIFT + ARROW", "CAREFUL STEP (SAFE ON SPIKES)"),
-    ("UP, W", "JUMP / CLIMB / OPEN DOOR"),
+    ("UP, W", "JUMP / CLIMB / OPEN THE GATE"),
     ("UP WHILE RUNNING", "RUNNING JUMP"),
     ("DOWN, S", "CROUCH"),
     ("SPACE, Z", "SWORD STRIKE"),
@@ -64,7 +63,6 @@ fn read_input() -> Input {
     Input {
         left: k(&[KeyCode::Left, KeyCode::A]),
         right: k(&[KeyCode::Right, KeyCode::D]),
-        up: k(&[KeyCode::Up, KeyCode::W]),
         up_pressed: p(&[KeyCode::Up, KeyCode::W]),
         down: k(&[KeyCode::Down, KeyCode::S]),
         careful: k(&[KeyCode::LeftShift, KeyCode::RightShift]),
@@ -77,38 +75,64 @@ fn confirm() -> bool {
     is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Space)
 }
 
-/// Line order in which a real Spectrum fills its screen bitmap.
+// ---------------------------------------------------------------------------
+// progress
+// ---------------------------------------------------------------------------
+
+fn save_path() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(std::path::PathBuf::from(home).join(".prince_of_portugal.sav"))
+}
+fn load_progress() -> usize {
+    save_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .unwrap_or(1)
+        .clamp(1, MISSION_COUNT)
+}
+fn save_progress(n: usize) {
+    if let Some(p) = save_path() {
+        let _ = std::fs::write(p, n.to_string());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// screens
+// ---------------------------------------------------------------------------
+
+/// Line order in which a ZX Spectrum fills its screen bitmap.
 fn spectrum_line(i: i32) -> i32 {
     let third = i / 64;
     let rem = i % 64;
     third * 64 + (rem % 8) * 8 + rem / 8
 }
 
-struct Splash {
+struct Pics {
     color: Texture2D,
     mono: Texture2D,
     map: Texture2D,
 }
 
-const LOAD_HEADER: f32 = 1.6;
-const LOAD_BITMAP: f32 = 4.2;
-const LOAD_ATTR: f32 = 1.2;
+const LOAD_HEADER: f32 = 1.4;
+const LOAD_BITMAP: f32 = 3.6;
+const LOAD_ATTR: f32 = 1.0;
+const LOAD_TOTAL: f32 = LOAD_HEADER + LOAD_BITMAP + LOAD_ATTR;
 
-fn draw_loading(s: &Splash, t: f32) {
-    rect(0.0, 0.0, VW, VH, c::WHITE);
+fn draw_loading(s: &Pics, t: f32) {
+    draw_rectangle(0.0, 0.0, VW, VH, col(c::B_WHITE));
     if t < LOAD_HEADER {
-        if t > 0.9 {
-            txt("PROGRAM: PRINCE", 0.0, 0.0, 1.0, c::BLACK);
+        if t > 0.8 {
+            txt("PROGRAM: PRINCE", 2.0, 4.0, 1.0, c::BLACK);
         }
         return;
     }
     let tb = t - LOAD_HEADER;
     let lines = ((tb / LOAD_BITMAP) * 192.0).min(192.0) as i32;
-    rect(0.0, 0.0, VW, VH, c::WHITE);
     for i in 0..lines {
         let y = spectrum_line(i) as f32;
         draw_texture_ex(&s.mono, 0.0, y, WHITE, DrawTextureParams {
-            source: Some(Rect::new(0.0, y, 256.0, 1.0)),
+            source: Some(Rect::new(0.0, y * 2.0, 512.0, 2.0)),
+            dest_size: Some(vec2(256.0, 1.0)),
             ..Default::default()
         });
     }
@@ -117,58 +141,91 @@ fn draw_loading(s: &Splash, t: f32) {
         for k in 0..cells {
             let (cx, cy) = ((k % 32) as f32 * 8.0, (k / 32) as f32 * 8.0);
             draw_texture_ex(&s.color, cx, cy, WHITE, DrawTextureParams {
-                source: Some(Rect::new(cx, cy, 8.0, 8.0)),
+                source: Some(Rect::new(cx * 2.0, cy * 2.0, 16.0, 16.0)),
+                dest_size: Some(vec2(8.0, 8.0)),
                 ..Default::default()
             });
         }
     }
 }
 
-const LOAD_TOTAL: f32 = LOAD_HEADER + LOAD_BITMAP + LOAD_ATTR;
-
-/// Border: loading stripes or a flat colour, like a real Spectrum TV border.
-fn draw_border(screen: Screen, t: f32, flat: u8) {
-    let (sw, sh) = (screen_width(), screen_height());
-    if screen == Screen::Loading && t < LOAD_TOTAL {
-        let header = t < LOAD_HEADER;
-        let (a, b, band) = if header { (c::RED, c::CYAN, 14.0) } else { (c::BLUE, c::B_YELLOW, 4.0) };
-        let mut y = -((t * 900.0) % (band * 2.0));
-        let mut k = 0;
-        while y < sh {
-            let h = if header { band } else { band * rand::gen_range(0.5, 2.5) };
-            draw_rectangle(0.0, y, sw, h + 1.0, zx(if k % 2 == 0 { a } else { b }));
-            y += h;
-            k += 1;
-        }
-    } else {
-        clear_background(zx(flat));
-    }
-}
-
-fn draw_title(s: &Splash, t: f32) {
-    draw_texture(&s.color, 0.0, 0.0, WHITE);
-    if (t * 2.0) as i32 % 2 == 0 {
-        txt_c("PRESS ENTER TO START", 182.0, 1.0, c::B_WHITE);
-    } else {
-        txt_c("C: CONTROLS", 182.0, 1.0, c::B_CYAN);
-    }
+fn draw_title(s: &Pics, t: f32) {
+    draw_phys(&s.color, 0.0, 0.0, false, WHITE);
+    let blink = (t * 1.6) as i32 % 2 == 0;
+    txt_c(if blink { "PRESS ENTER TO PLAY" } else { "C: CONTROLS" }, 181.0, 1.0, if blink { c::B_WHITE } else { rgb(150, 220, 240) });
 }
 
 fn draw_controls() {
-    txt_c("CONTROLS", 12.0, 2.0, c::B_YELLOW);
+    draw_rectangle(0.0, 0.0, VW, VH, col(rgb(16, 12, 20)));
+    panel(8.0, 6.0, 240.0, 180.0);
+    txt_c("CONTROLS", 14.0, 2.0, c::GOLD);
     for (i, (k, v)) in CONTROLS.iter().enumerate() {
-        let y = 40.0 + i as f32 * 12.0;
-        txt(k, 8.0, y, 1.0, c::B_CYAN);
+        let y = 40.0 + i as f32 * 12.5;
+        txt(k, 16.0, y, 1.0, rgb(150, 220, 240));
         txt(v, 112.0, y, 1.0, c::B_WHITE);
     }
-    txt_c("ENTER: BACK", 176.0, 1.0, c::B_GREEN);
+    txt_c("ENTER: BACK", 172.0, 1.0, c::B_GREEN);
 }
 
-fn draw_briefing(t: f32) {
-    txt_c("MISSION 1", 8.0, 2.0, c::B_YELLOW);
-    txt_c("O PRIMEIRO CASTELO", 26.0, 1.0, c::B_CYAN);
-    let lines = wrap(BRIEFING, 41);
-    let shown = (t * 45.0) as usize; // typewriter effect
+struct MapState {
+    sel: usize,
+    ship: Vec2,
+}
+
+fn marker_pos(m: &splash::Mission) -> Vec2 {
+    vec2(m.cell.0 as f32 * 8.0 + 4.0, m.cell.1 as f32 * 8.0 + 4.0)
+}
+
+fn draw_map(s: &Pics, a: &Assets, ms: &MapState, unlocked: usize, t: f32) {
+    draw_phys(&s.map, 0.0, 0.0, false, WHITE);
+    let list = splash::missions();
+    // route
+    for w in list.windows(2) {
+        let (p0, p1) = (marker_pos(&w[0]), marker_pos(&w[1]));
+        let n = ((p1 - p0).length() / 3.0) as i32;
+        for k in 0..n {
+            if k % 2 == 0 {
+                let p = p0 + (p1 - p0) * (k as f32 / n as f32);
+                draw_rectangle(p.x, p.y, 1.0, 1.0, cola(rgb(250, 240, 210), 0.7));
+            }
+        }
+    }
+    for (i, m) in list.iter().enumerate() {
+        let p = marker_pos(m);
+        let open = matches!(m.playable, Some(k) if k < unlocked);
+        let colr = if !open { rgb(120, 120, 130) } else if i == ms.sel { c::GOLD } else { c::B_RED };
+        let r = if i == ms.sel { 3.0 + (t * 6.0).sin() * 0.6 } else { 2.2 };
+        draw_circle(p.x, p.y, r + 0.8, col(c::INK));
+        draw_circle(p.x, p.y, r, col(colr));
+    }
+    let bob = (t * 2.5).sin() * 0.8;
+    let flip = list[ms.sel].cell.0 as f32 * 8.0 + 4.0 < ms.ship.x;
+    draw_phys(&a.props.caravel, ms.ship.x - 16.0, ms.ship.y - 24.0 + bob, flip, WHITE);
+
+    panel(0.0, 144.0, 256.0, 48.0);
+    txt_c("THE VOYAGES OF THE CARAVEL", 150.0, 1.0, c::GOLD);
+    let m = &list[ms.sel];
+    let status = match m.playable {
+        Some(k) if k < unlocked => ("ENTER: SET SAIL", c::B_GREEN),
+        Some(_) => ("LOCKED - COMPLETE THE PREVIOUS MISSION", rgb(200, 160, 120)),
+        None => ("COMING SOON", rgb(150, 220, 240)),
+    };
+    txt_c(&format!("{}. {}", ms.sel + 1, m.name), 162.0, 1.0, c::B_WHITE);
+    txt_c(status.0, 173.0, 1.0, status.1);
+    txt_c("< > CHOOSE    ESC: TITLE", 183.5, 0.5, rgb(200, 190, 170));
+}
+
+fn draw_briefing(g: &Game, t: f32) {
+    for y in 0..192 {
+        let k = y as f32 / 192.0;
+        draw_rectangle(0.0, y as f32, VW, 1.0, col(pix::mix(rgb(40, 28, 20), rgb(12, 8, 10), k)));
+    }
+    panel(6.0, 4.0, 244.0, 184.0);
+    txt_c(&format!("MISSION {}", g.mission + 1), 12.0, 1.0, rgb(150, 220, 240));
+    txt_c(g.level.title, 24.0, 2.0, c::GOLD);
+    txt_c(g.level.subtitle, 44.0, 1.0, rgb(230, 210, 170));
+    let lines = wrap(g.level.briefing, 39);
+    let shown = (t * 50.0) as usize;
     let mut used = 0;
     for (i, l) in lines.iter().enumerate() {
         if used >= shown {
@@ -176,67 +233,151 @@ fn draw_briefing(t: f32) {
         }
         let n = l.chars().count().min(shown - used);
         let part: String = l.chars().take(n).collect();
-        txt(&part, 4.0, 44.0 + i as f32 * 10.0, 1.0, c::B_WHITE);
+        txt(&part, 12.0, 60.0 + i as f32 * 9.5, 1.0, c::B_WHITE);
         used += l.chars().count().max(1);
     }
     if (t * 2.0) as i32 % 2 == 0 {
-        txt_c("PRESS ENTER", 180.0, 1.0, c::B_GREEN);
+        txt_c("PRESS ENTER", 176.0, 1.0, c::B_GREEN);
     }
 }
 
-fn draw_world_map(s: &Splash, assets: &render::Assets, t: f32) {
-    draw_texture(&s.map, 0.0, 0.0, WHITE);
-    let ms = splash::missions();
-    for (i, m) in ms.iter().enumerate() {
-        let (x, y) = (m.cell.0 as f32 * 8.0 + 4.0, m.cell.1 as f32 * 8.0 + 4.0);
-        let col = if i == 0 { c::B_GREEN } else if (t * 3.0) as i32 % 2 == 0 { c::B_RED } else { c::B_YELLOW };
-        rect(x - 2.0, y - 2.0, 4.0, 4.0, col);
+fn draw_victory(g: &Game, a: &Assets, t: f32) {
+    for y in 0..192 {
+        let k = y as f32 / 192.0;
+        draw_rectangle(0.0, y as f32, VW, 1.0, col(pix::mix(rgb(30, 40, 90), rgb(230, 150, 90), k)));
     }
-    // the caravel sails from Portugal towards the next voyage
-    let from = vec2(14.0 * 8.0, 4.0 * 8.0);
-    let to = vec2(11.0 * 8.0, 7.0 * 8.0 + 4.0);
-    let k = ((t / 4.0).min(1.0) * std::f32::consts::PI / 2.0).sin();
-    let p = from + (to - from) * k;
-    let bob = (t * 3.0).sin().round();
-    draw_texture_ex(&assets.props.caravel, (p.x - 12.0).round(), (p.y - 14.0 + bob).round(), WHITE, DrawTextureParams {
-        flip_x: true,
-        ..Default::default()
-    });
-    rect(0.0, 144.0, 256.0, 48.0, c::BLACK);
-    txt_c("THE VOYAGES OF THE CARAVEL", 147.0, 1.0, c::B_YELLOW);
-    let sel = ((t / 2.0) as usize) % ms.len();
-    let m = &ms[sel];
-    txt_c(m.name, 159.0, 1.0, if m.available { c::B_GREEN } else { c::B_WHITE });
-    txt_c(if m.available { "COMPLETED!" } else { "COMING SOON" }, 169.0, 1.0, c::B_CYAN);
-    txt_c("ENTER: TITLE SCREEN", 181.0, 1.0, c::WHITE);
+    let fig = &a.afonso_armed.tex[sprites::F_VICTORY];
+    draw_ellipse(118.0, 92.0, 14.0, 2.0, 0.0, cola(c::BLACK, 0.4));
+    draw_phys(fig, 95.0, 44.0, false, WHITE);
+    let fr = ((t * 10.0) as usize) % a.props.banner.len();
+    draw_phys(&a.props.banner[fr], 134.0, 60.0, false, WHITE);
+    panel(16.0, 98.0, 224.0, 88.0);
+    txt_c("MISSION COMPLETE!", 106.0, 2.0, c::GOLD);
+    txt_c(g.level.victory[0], 128.0, 1.0, rgb(150, 220, 240));
+    txt_c(g.level.victory[1], 140.0, 1.0, c::B_WHITE);
+    let secs = g.time as i32;
+    txt_c(&format!("TIME {:02}:{:02}", secs / 60, secs % 60), 156.0, 1.0, c::B_GREEN);
+    txt_c("ENTER: BACK TO THE CARAVEL", 172.0, 1.0, c::B_WHITE);
+}
+
+const ENDING: [(&str, u8); 22] = [
+    ("THE END", 2),
+    ("", 0),
+    ("AFONSO HENRIQUES", 1),
+    ("FIRST KING OF PORTUGAL", 3),
+    ("", 0),
+    ("1128  VICTORY AT SÃO MAMEDE", 0),
+    ("1139  PROCLAIMED KING AFTER OURIQUE", 0),
+    ("1143  TREATY OF ZAMORA", 0),
+    ("1147  LISBOA AND SINTRA ARE TAKEN", 0),
+    ("1179  THE POPE RECOGNISES THE KINGDOM", 0),
+    ("1185  THE FIRST KING DIES IN COIMBRA", 0),
+    ("", 0),
+    ("HIS LEGEND SAILED ON: TOMAR, ALJUBARROTA,", 3),
+    ("CEUTA, THE CARAVELS AND THE CAPE.", 3),
+    ("", 0),
+    ("A GAME BY", 3),
+    ("FILMFER - GAME DIVISION", 1),
+    ("", 0),
+    ("THANK YOU FOR PLAYING", 0),
+    ("OBRIGADO!", 2),
+    ("", 0),
+    ("PRESS ENTER", 4),
+];
+
+/// Closing credits after the final mission: dawn over the castle, scrolling history.
+fn draw_ending(a: &Assets, t: f32) {
+    for y in 0..192 {
+        let k = y as f32 / 192.0;
+        draw_rectangle(0.0, y as f32, VW, 1.0, col(pix::mix(rgb(20, 24, 70), rgb(250, 170, 100), (k * 1.4 - (t * 0.02).min(0.3)).clamp(0.0, 1.0))));
+    }
+    draw_circle(200.0, 150.0 - (t * 1.5).min(40.0), 14.0, cola(rgb(255, 220, 140), 0.9));
+    draw_rectangle(0.0, 150.0, VW, 42.0, col(rgb(30, 50, 34)));
+    let fig = &a.afonso_armed.tex[sprites::F_VICTORY];
+    draw_phys(fig, 20.0, 104.0, false, WHITE);
+    let fr = ((t * 10.0) as usize) % a.props.banner.len();
+    draw_phys(&a.props.banner[fr], 58.0, 120.0, false, WHITE);
+    let scroll = 200.0 - t * 14.0;
+    for (i, (line, style)) in ENDING.iter().enumerate() {
+        let y = scroll + i as f32 * 14.0;
+        let y = if i == ENDING.len() - 1 { y.max(170.0) } else { y };
+        if !(-20.0..200.0).contains(&y) || line.is_empty() {
+            continue;
+        }
+        let (scale, c) = match style {
+            1 => (1.0, c::GOLD),
+            2 => (2.0, c::GOLD),
+            3 => (1.0, rgb(200, 230, 245)),
+            4 => (1.0, if (t * 2.0) as i32 % 2 == 0 { c::B_GREEN } else { c::B_WHITE }),
+            _ => (1.0, c::B_WHITE),
+        };
+        txt_c(line, y, scale, c);
+    }
+}
+
+/// Spectrum-style loading stripes in the letterbox.
+fn draw_stripes(t: f32) {
+    let (sw, sh) = (screen_width(), screen_height());
+    let header = t < LOAD_HEADER;
+    let (a, b, band) = if header { (c::RED, c::CYAN, 18.0) } else { (c::BLUE, c::B_YELLOW, 5.0) };
+    let mut y = -((t * 900.0) % (band * 2.0));
+    let mut k = 0;
+    while y < sh {
+        let hgt = if header { band } else { band * rand::gen_range(0.5, 2.5) };
+        draw_rectangle(0.0, y, sw, hgt + 1.0, col(if k % 2 == 0 { a } else { b }));
+        y += hgt;
+        k += 1;
+    }
 }
 
 #[macroquad::main(conf)]
 async fn main() {
     rand::srand((macroquad::miniquad::date::now() * 1000.0) as u64);
-    let audio = Audio::new().await;
-    let assets = render::Assets::build();
+    let mut audio = Audio::new().await;
+    let assets = Assets::build();
     let pic = splash::splash_picture();
-    let splash = Splash {
-        color: pic.to_texture(),
-        mono: pic.mono(c::BLACK).to_texture(),
-        map: splash::world_map().to_texture(),
-    };
+    let pics = Pics { color: pic.to_texture(), mono: pic.dither_mono().to_texture(), map: splash::world_map().to_texture() };
+    // PRINCE_VIDEO=<file.mp4> renders the 4K presentation video and exits.
+    let vid_out = std::env::var("PRINCE_VIDEO").ok();
+    let vid_test = std::env::var("PRINCE_VIDEO_TEST").ok();
+    if vid_out.is_some() || vid_test.is_some() {
+        video::make(vid_out, vid_test, &assets, &pics).await;
+        return;
+    }
+    let mut cache = RoomCache::default();
 
-    let rt = render_target(VW as u32, VH as u32);
+    let rt = render_target(PW, PH);
     rt.texture.set_filter(FilterMode::Nearest);
     let mut cam = Camera2D::from_display_rect(Rect::new(0.0, 0.0, VW, VH));
     cam.render_target = Some(rt.clone());
 
+    let mut unlocked = load_progress();
     let mut screen = Screen::Loading;
-    let mut st = 0.0f32; // time in current screen
-    let mut game = Game::new();
+    let mut st = 0.0f32;
+    let mut game = Game::new(0);
     let mut fullscreen = false;
-    let mut audio = audio;
     let mut tune_played = false;
-    // Developer aid: PRINCE_AUTOSHOT=<dir> walks through the screens, saves PNGs and exits.
+    let list = splash::missions();
+    let mut map = MapState { sel: unlocked - 1, ship: marker_pos(&list[unlocked - 1]) };
+
+    // Developer aid: PRINCE_AUTOSHOT=<dir> saves screenshots of many screens and exits.
     let autoshot = std::env::var("PRINCE_AUTOSHOT").ok();
-    let mut shot_step = 0usize;
+    let mut shots: Vec<(String, Screen, usize, Option<usize>)> = Vec::new();
+    if autoshot.is_some() {
+        shots.push(("00_loading".into(), Screen::Loading, 0, None));
+        shots.push(("01_title".into(), Screen::Title, 0, None));
+        shots.push(("02_map".into(), Screen::Map, 0, None));
+        for m in 0..MISSION_COUNT {
+            shots.push((format!("m{m}_briefing"), Screen::Briefing, m, None));
+            for r in 0..level::mission(m).rooms.len() {
+                shots.push((format!("m{m}_room{r:02}"), Screen::Playing, m, Some(r)));
+            }
+        }
+        shots.push(("90_tasks".into(), Screen::Tasks, 1, None));
+        shots.push(("91_victory".into(), Screen::Victory, 2, None));
+        shots.push(("92_ending".into(), Screen::Ending, 7, None));
+    }
+    let mut shot_i = 0usize;
     let mut shot_frames = 0u32;
 
     loop {
@@ -266,7 +407,7 @@ async fn main() {
                 }
                 if confirm() {
                     audio.play(Sfx::Blip);
-                    next = Screen::Briefing;
+                    next = Screen::Map;
                 } else if is_key_pressed(KeyCode::C) {
                     next = Screen::Controls;
                 }
@@ -276,10 +417,34 @@ async fn main() {
                     next = Screen::Title;
                 }
             }
+            Screen::Map => {
+                let n = list.len();
+                if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
+                    map.sel = (map.sel + 1) % n;
+                    audio.play(Sfx::Blip);
+                } else if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
+                    map.sel = (map.sel + n - 1) % n;
+                    audio.play(Sfx::Blip);
+                }
+                let target = marker_pos(&list[map.sel]);
+                map.ship += (target - map.ship) * (dt * 3.0).min(1.0);
+                if confirm() && st > 0.3 {
+                    if let Some(k) = list[map.sel].playable {
+                        if k < unlocked {
+                            game = Game::new(k);
+                            cache.clear();
+                            next = Screen::Briefing;
+                        }
+                    }
+                } else if is_key_pressed(KeyCode::Escape) {
+                    next = Screen::Title;
+                }
+            }
             Screen::Briefing => {
                 if confirm() && st > 0.3 {
-                    game = Game::new();
                     next = Screen::Playing;
+                } else if is_key_pressed(KeyCode::Escape) {
+                    next = Screen::Map;
                 }
             }
             Screen::Playing => {
@@ -294,7 +459,11 @@ async fn main() {
                     next = Screen::Paused;
                 }
                 match game.outcome {
-                    Some(Outcome::Won) => next = Screen::Victory,
+                    Some(Outcome::Won) => {
+                        unlocked = unlocked.max((game.mission + 2).min(MISSION_COUNT));
+                        save_progress(unlocked);
+                        next = Screen::Victory;
+                    }
                     Some(Outcome::Lost) => next = Screen::GameOver,
                     None => {}
                 }
@@ -308,91 +477,109 @@ async fn main() {
                 if is_key_pressed(KeyCode::P) || is_key_pressed(KeyCode::Escape) || confirm() {
                     next = Screen::Playing;
                 } else if is_key_pressed(KeyCode::Q) {
-                    next = Screen::Title;
+                    next = Screen::Map;
                 }
             }
             Screen::GameOver => {
                 if confirm() && st > 0.5 {
-                    game = Game::new();
+                    game = Game::new(game.mission);
+                    cache.clear();
                     next = Screen::Playing;
                 } else if is_key_pressed(KeyCode::Escape) {
-                    next = Screen::Title;
+                    next = Screen::Map;
                 }
             }
             Screen::Victory => {
                 if confirm() && st > 1.0 {
-                    next = Screen::WorldMap;
+                    if game.mission == MISSION_COUNT - 1 {
+                        audio.play(Sfx::Tune);
+                        next = Screen::Ending;
+                    } else {
+                        map.sel = (game.mission + 1).min(list.len() - 1);
+                        next = Screen::Map;
+                    }
                 }
             }
-            Screen::WorldMap => {
-                if confirm() && st > 0.5 {
+            Screen::Ending => {
+                if confirm() && st > 3.0 {
                     tune_played = false;
                     next = Screen::Title;
                 }
             }
         }
 
-        // ---------------- draw the virtual Spectrum screen
+        // ---------------- draw the virtual screen (512x384 render target)
         set_camera(&cam);
         clear_background(BLACK);
         match screen {
-            Screen::Loading => draw_loading(&splash, st),
-            Screen::Title => draw_title(&splash, st),
+            Screen::Loading => draw_loading(&pics, st),
+            Screen::Title => draw_title(&pics, st),
             Screen::Controls => draw_controls(),
-            Screen::Briefing => draw_briefing(st),
-            Screen::Playing => render::draw_game(&game, &assets),
-            Screen::Tasks => {
-                render::draw_game(&game, &assets);
-                render::draw_tasks(&game);
+            Screen::Map => draw_map(&pics, &assets, &map, unlocked, st),
+            Screen::Briefing => draw_briefing(&game, st),
+            Screen::Playing | Screen::Tasks | Screen::Paused | Screen::GameOver => {
+                // aboard ship the whole view rocks gently with the waves
+                let theme = game.level.rooms[game.p.room].theme;
+                if theme.is_ship() {
+                    let mut rock = Camera2D::from_display_rect(Rect::new(0.0, 0.0, VW, VH));
+                    rock.render_target = Some(rt.clone());
+                    rock.rotation = (game.time * 1.1).sin() * 0.9;
+                    rock.zoom *= 1.035;
+                    rock.target.y = 96.0 + (game.time * 1.7).sin() * 0.8;
+                    set_camera(&rock);
+                }
+                if game.level.storm && theme == level::Theme::StormDeck {
+                    // the storm throws the ship around much harder
+                    let mut rock = Camera2D::from_display_rect(Rect::new(0.0, 0.0, VW, VH));
+                    rock.render_target = Some(rt.clone());
+                    rock.rotation = (game.time * 1.3).sin() * 2.4 + (game.time * 3.1).sin() * 0.5;
+                    rock.zoom *= 1.08;
+                    rock.target.y = 96.0 + (game.time * 1.9).sin() * 2.0;
+                    set_camera(&rock);
+                }
+                render::draw_world(&game, &assets, &mut cache);
+                set_camera(&cam);
+                render::draw_weather(&game);
+                render::draw_flash(&game);
+                render::draw_hud(&game, &assets);
+                match screen {
+                    Screen::Tasks => render::draw_tasks(&game),
+                    Screen::Paused => {
+                        panel(60.0, 64.0, 136.0, 44.0);
+                        txt_c("PAUSED", 72.0, 2.0, c::GOLD);
+                        txt_c("Q: QUIT TO THE MAP", 94.0, 1.0, c::B_WHITE);
+                    }
+                    Screen::GameOver => {
+                        panel(20.0, 54.0, 216.0, 62.0);
+                        txt_c("AFONSO HAS FALLEN", 62.0, 2.0, c::B_RED);
+                        txt_c(game.death_reason, 84.0, 1.0, c::B_WHITE);
+                        txt_c("ENTER: TRY AGAIN   ESC: MAP", 100.0, 1.0, rgb(150, 220, 240));
+                    }
+                    _ => {}
+                }
             }
-            Screen::Paused => {
-                render::draw_game(&game, &assets);
-                rect(64.0, 70.0, 128.0, 34.0, c::BLACK);
-                txt_c("PAUSED", 76.0, 2.0, c::B_YELLOW);
-                txt_c("Q: QUIT TO TITLE", 94.0, 1.0, c::WHITE);
-            }
-            Screen::GameOver => {
-                render::draw_game(&game, &assets);
-                rect(24.0, 56.0, 208.0, 56.0, c::BLACK);
-                txt_c("AFONSO HAS FALLEN", 62.0, 2.0, c::B_RED);
-                txt_c(game.death_reason, 82.0, 1.0, c::B_WHITE);
-                txt_c("ENTER: TRY AGAIN   ESC: TITLE", 98.0, 1.0, c::B_CYAN);
-            }
-            Screen::Victory => {
-                rect(0.0, 0.0, VW, VH, c::BLACK);
-                let fig = &assets.afonso_armed.tex[sprites::F_VICTORY];
-                draw_texture_ex(fig, 104.0, 40.0, WHITE, DrawTextureParams {
-                    dest_size: Some(vec2(48.0, 48.0)),
-                    ..Default::default()
-                });
-                let fr = ((st * 8.0) as usize) % assets.props.banner.len();
-                draw_texture(&assets.props.banner[fr], 150.0, 50.0, WHITE);
-                txt_c("MISSION COMPLETE!", 100.0, 2.0, c::B_YELLOW);
-                txt_c("24 JUNE 1128 - SÃO MAMEDE", 122.0, 1.0, c::B_CYAN);
-                txt_c("THE COUNTY BECOMES A KINGDOM.", 134.0, 1.0, c::B_WHITE);
-                let secs = game.time as i32;
-                txt_c(&format!("TIME {:02}:{:02}", secs / 60, secs % 60), 150.0, 1.0, c::B_GREEN);
-                txt_c("ENTER: TO THE CARAVEL", 176.0, 1.0, c::WHITE);
-            }
-            Screen::WorldMap => draw_world_map(&splash, &assets, st),
+            Screen::Victory => draw_victory(&game, &assets, st),
+            Screen::Ending => draw_ending(&assets, st),
         }
 
-        // ---------------- present: border + scaled screen
+        // ---------------- present
         set_default_camera();
-        let border = if screen == Screen::Playing && game.flash > 0.0 {
-            game.flash_col
-        } else if screen == Screen::Loading && st >= LOAD_TOTAL {
-            c::BLACK
-        } else {
-            c::BLACK
-        };
-        draw_border(screen, st, border);
+        clear_background(BLACK);
         let (sw, sh) = (screen_width(), screen_height());
-        // Spectrum proportions: 256x192 paper inside a 320x240 border
-        let mut scale = (sw / 320.0).min(sh / 240.0);
-        if scale >= 1.0 {
-            scale = scale.floor();
+        let loading = screen == Screen::Loading && st < LOAD_TOTAL;
+        if loading {
+            draw_stripes(st);
         }
+        let mut scale = (sw / VW).min(sh / VH);
+        if loading {
+            scale *= 0.8;
+        }
+        if scale >= 1.0 {
+            scale = (scale * 2.0).floor() / 2.0;
+        }
+        // integer phys-pixel scaling stays crisp, otherwise smooth it
+        let crisp = ((scale * 0.5).fract()).abs() < 0.01;
+        rt.texture.set_filter(if crisp { FilterMode::Nearest } else { FilterMode::Linear });
         let (w, h) = (VW * scale, VH * scale);
         let (ox, oy) = (((sw - w) / 2.0).floor(), ((sh - h) / 2.0).floor());
         draw_texture_ex(&rt.texture, ox, oy, WHITE, DrawTextureParams {
@@ -401,51 +588,48 @@ async fn main() {
             ..Default::default()
         });
 
+        // ---------------- developer screenshots
         if let Some(dir) = &autoshot {
             shot_frames += 1;
-            if shot_frames == 20 {
-                // (name, screen, room to show)
-                let plan: [(&str, Screen, Option<usize>); 14] = [
-                    ("01_loading", Screen::Loading, None),
-                    ("02_title", Screen::Title, None),
-                    ("03_briefing", Screen::Briefing, None),
-                    ("04_room_masmorra", Screen::Playing, Some(0)),
-                    ("05_room_corredor", Screen::Playing, Some(1)),
-                    ("06_room_espada", Screen::Playing, Some(2)),
-                    ("07_room_portao", Screen::Playing, Some(3)),
-                    ("08_room_salao_fight", Screen::Playing, Some(7)),
-                    ("09_room_muralha", Screen::Playing, Some(8)),
-                    ("10_room_menagem_boss", Screen::Playing, Some(10)),
-                    ("11_room_porta", Screen::Playing, Some(11)),
-                    ("12_tasks", Screen::Tasks, None),
-                    ("13_victory", Screen::Victory, None),
-                    ("14_worldmap", Screen::WorldMap, None),
-                ];
-                if shot_step > 0 {
-                    get_screen_data().export_png(&format!("{dir}/{}.png", plan[shot_step - 1].0));
+            if shot_frames == 8 {
+                if shot_i > 0 {
+                    get_screen_data().export_png(&format!("{dir}/{}.png", shots[shot_i - 1].0));
                 }
-                if shot_step >= plan.len() {
+                if shot_i >= shots.len() {
                     break;
                 }
-                let (_, scr, room) = plan[shot_step];
-                if let Some(r) = room {
-                    game.p.room = r;
-                    game.has_sword = r >= 3;
-                    game.p.st = game::St::Idle;
-                    game.p.x = 40.0;
-                    game.p.y = game::floor_y(match r { 0 => 2, 1 | 2 | 3 => 1, 7 | 8 => 2, _ => 1 });
-                    if r == 7 || r == 10 {
-                        // stand next to the enemy of the room
-                        if let Some(e) = game.enemies.iter().find(|e| e.room == r) {
-                            game.p.x = e.x - 22.0;
-                            game.p.y = e.y;
-                        }
-                    }
+                let (_, scr, m, room) = shots[shot_i].clone();
+                if game.mission != m || scr == Screen::Briefing {
+                    game = Game::new(m);
                 }
-                next = scr;
-                st = if scr == Screen::Loading { 4.6 } else { 3.0 };
+                if let Some(r) = room {
+                    // put Afonso on a sensible floor in that room, next to an enemy if any
+                    game.has_sword = true;
+                    let lv = &game.level;
+                    let spot = game
+                        .enemies
+                        .iter()
+                        .find(|e| e.room == r)
+                        .map(|e| (game::col_of(e.x) - 2, game::row_of(e.y - 2.0)))
+                        .filter(|(cc, rr)| (0..16).contains(cc) && lv.rooms[r].tiles[*rr as usize][*cc as usize].is_floor())
+                        .or_else(|| {
+                            (0..3).rev().flat_map(|rr| (0..16).map(move |cc| (cc, rr))).find(|(cc, rr)| {
+                                let t = lv.rooms[r].tiles[*rr as usize][*cc as usize];
+                                t.is_floor() && t != level::Tile::Wall
+                            })
+                        })
+                        .unwrap_or((4, 2));
+                    game.p.room = r;
+                    game.p.x = spot.0 as f32 * 16.0 + 8.0;
+                    game.p.y = game::floor_y(spot.1);
+                    game.p.st = game::St::Idle;
+                    game.time = 3.0;
+                    game.msg_t = 0.0;
+                }
                 screen = scr;
-                shot_step += 1;
+                next = scr;
+                st = if scr == Screen::Loading { 4.4 } else { 5.0 };
+                shot_i += 1;
                 shot_frames = 0;
             }
         }

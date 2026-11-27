@@ -21,6 +21,7 @@ pub enum Sfx {
     Victory,
     Tune,
     Blip,
+    Thunder,
 }
 
 struct Synth {
@@ -114,6 +115,10 @@ const D5: f32 = 587.3;
 const E5: f32 = 659.3;
 
 fn build(s: Sfx) -> Vec<u8> {
+    synth_of(s).wav()
+}
+
+fn synth_of(s: Sfx) -> Synth {
     let mut y = Synth::new();
     match s {
         Sfx::Jump => y.sweep(200.0, 700.0, 0.09, 0.22),
@@ -130,6 +135,7 @@ fn build(s: Sfx) -> Vec<u8> {
         Sfx::Crash => y.noise(0.3, 0.35, 25),
         Sfx::Door => y.sweep(90.0, 60.0, 0.5, 0.25),
         Sfx::Blip => y.sweep(1200.0, 1200.0, 0.03, 0.15),
+        Sfx::Thunder => y.noise(0.15, 0.4, 20).noise(1.3, 0.3, 140),
         Sfx::Victory => y.notes(
             &[(G4, 0.12), (C5, 0.12), (E5, 0.12), (G4 * 2.0, 0.36), (E5, 0.12), (G4 * 2.0, 0.6)],
             0.2,
@@ -145,7 +151,7 @@ fn build(s: Sfx) -> Vec<u8> {
             0.16,
         ),
     };
-    y.wav()
+    y
 }
 
 pub struct Audio {
@@ -158,7 +164,7 @@ impl Audio {
         use Sfx::*;
         let all = [
             Jump, Land, Thud, Swing, Clash, Hit, Hurt, Die, Pickup, Potion, Gate, Crash, Door, Victory, Tune,
-            Blip,
+            Blip, Thunder,
         ];
         let mut sounds = Vec::new();
         for s in all {
@@ -177,4 +183,52 @@ impl Audio {
             play_sound(snd, PlaySoundParams { looped: false, volume: 0.6 });
         }
     }
+}
+
+/// Soundtrack for the presentation video: the title tune softened and looped as a music bed,
+/// a slow bass line under it, and the game's sound effects mixed in at their exact times.
+#[allow(dead_code)]
+pub fn soundtrack(duration: f32, events: &[(f32, Sfx)]) -> Vec<u8> {
+    let n = (duration * SR as f32) as usize;
+    let mut mix = vec![0.0f32; n];
+    // music bed
+    let tune = synth_of(Sfx::Tune).out;
+    let mut pos = (SR as f32 * 0.5) as usize;
+    while pos < n {
+        for (i, v) in tune.iter().enumerate() {
+            if pos + i < n {
+                mix[pos + i] += v * 0.55;
+            }
+        }
+        pos += tune.len() + SR as usize;
+    }
+    // bass: A - F - C - E, one note every two seconds
+    let bass = [110.0f32, 87.3, 130.8, 82.4];
+    for (k, chunk) in mix.chunks_mut(SR as usize * 2).enumerate() {
+        let f = bass[k % 4];
+        for (i, v) in chunk.iter_mut().enumerate() {
+            let t = i as f32 / SR as f32;
+            let env = (1.0 - t / 2.0).max(0.0) * 0.08;
+            *v += (t * f * std::f32::consts::TAU).sin() * env;
+        }
+    }
+    // sound effects
+    for (t, s) in events {
+        let fx = synth_of(*s).out;
+        let start = (t * SR as f32) as usize;
+        let vol = if *s == Sfx::Thunder { 0.9 } else { 0.7 };
+        for (i, v) in fx.iter().enumerate() {
+            if start + i < n {
+                mix[start + i] += v * vol;
+            }
+        }
+    }
+    // soften the 1-bit harshness with a gentle low-pass, fade in/out
+    let mut lp = 0.0;
+    for (i, v) in mix.iter_mut().enumerate() {
+        lp += (*v - lp) * 0.35;
+        let fade = (i as f32 / SR as f32).min((n - i) as f32 / SR as f32 / 2.0).min(1.0);
+        *v = (lp * fade).clamp(-1.0, 1.0);
+    }
+    Synth { out: mix, seed: 1 }.wav()
 }

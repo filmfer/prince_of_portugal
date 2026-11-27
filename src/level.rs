@@ -1,7 +1,11 @@
-//! Tiles, rooms and the level "Castelo de Guimarães, 1128".
+//! Tiles, rooms, missions.
 //!
-//! Each room is 16 columns x 3 rows. A cell is 16 px wide and 56 px tall;
+//! Each room is 16 columns x 3 rows. A cell is 16 logical px wide and 56 tall;
 //! the floor slab sits at the bottom 8 px of each cell.
+//!
+//! Room legend: ' ' empty   '_' floor   '#' wall      '^' spikes   '~' loose floor
+//!              '|' gate    'L' locked  'p' plate     'D' exit     't' torch/lantern
+//!              'w' window  'P' pillar/post/mast/cross 'b' barrels   'o' oven
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tile {
@@ -17,6 +21,8 @@ pub enum Tile {
     Torch,
     Window,
     Pillar,
+    Barrel,
+    Oven,
 }
 
 impl Tile {
@@ -34,6 +40,8 @@ impl Tile {
             't' => Tile::Torch,
             'w' => Tile::Window,
             'P' => Tile::Pillar,
+            'b' => Tile::Barrel,
+            'o' => Tile::Oven,
             other => panic!("unknown tile char {other:?}"),
         }
     }
@@ -48,6 +56,57 @@ pub enum Theme {
     Hall,
     Rampart,
     Keep,
+    CityWall,
+    Moorish,
+    ShipHold,
+    ShipDeck,
+    StormDeck,
+    Convent,
+    Battlefield,
+    Bakery,
+    Village,
+    Sintra,
+}
+
+impl Theme {
+    pub fn is_ship(self) -> bool {
+        matches!(self, Theme::ShipHold | Theme::ShipDeck | Theme::StormDeck)
+    }
+    pub fn is_deck(self) -> bool {
+        matches!(self, Theme::ShipDeck | Theme::StormDeck)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Faction {
+    Galicia,
+    Lisbon,
+    Mutineers,
+    Ceuta,
+    Almohad,
+    Castile,
+    Phantoms,
+}
+
+pub const FACTIONS: [Faction; 7] =
+    [Faction::Galicia, Faction::Lisbon, Faction::Mutineers, Faction::Ceuta, Faction::Almohad, Faction::Castile, Faction::Phantoms];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AllyKind {
+    Templar,
+    Padeira,
+    Crusader,
+}
+
+/// A friendly character who fights the enemies of their room.
+#[derive(Clone, Debug)]
+pub struct AllySpawn {
+    pub room: usize,
+    pub col: i32,
+    pub row: i32,
+    pub kind: AllyKind,
+    pub greet: &'static str,
+    pub thanks: &'static str,
 }
 
 #[derive(Clone)]
@@ -62,15 +121,24 @@ pub struct Room {
     pub open_target: [[f32; 16]; 3],
     /// Loose floor timers (0 = untouched).
     pub loose_t: [[f32; 16]; 3],
+    /// Bumped whenever tiles change, so cached room pictures get repainted.
+    pub version: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum ItemKind {
     Sword,
     Key,
     Potion,
     LifePotion,
     Banner,
+    Astrolabe,
+    Chart,
+    Seal,
+    Compass,
+    Padrao,
+    Relic,
+    Standard,
 }
 
 #[derive(Clone, Debug)]
@@ -86,7 +154,7 @@ pub struct Item {
 pub enum EnemyKind {
     Guard,
     Captain,
-    Count,
+    Boss,
 }
 
 #[derive(Clone, Debug)]
@@ -107,18 +175,45 @@ pub struct PlateLink {
     pub gate_row: i32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Req {
+    Item(ItemKind),
+    Boss,
+    /// Every enemy that starts in this room must be defeated.
+    ClearRoom(usize),
+    Exit,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TaskDef {
+    pub text: &'static str,
+    pub req: Req,
+}
+
 #[derive(Clone)]
 pub struct Level {
-    #[allow(dead_code)]
     pub title: &'static str,
+    pub subtitle: &'static str,
+    pub briefing: &'static str,
+    pub intro: &'static str,
+    pub victory: [&'static str; 2],
+    pub boss_name: &'static str,
+    pub faction: Faction,
     pub rooms: Vec<Room>,
     pub items: Vec<Item>,
     pub spawns: Vec<Spawn>,
     pub links: Vec<PlateLink>,
     pub start: (usize, i32, i32),
+    pub start_sword: bool,
+    pub tasks: Vec<TaskDef>,
+    pub allies: Vec<AllySpawn>,
+    /// Drawing scale of the boss (the giant Adamastor is bigger).
+    pub boss_scale: f32,
+    /// Storm at sea: rain, lightning and wind gusts on deck.
+    pub storm: bool,
 }
 
-fn room(name: &'static str, theme: Theme, gx: i32, gy: i32, rows: [&str; 3]) -> Room {
+pub fn room(name: &'static str, theme: Theme, gx: i32, gy: i32, rows: [&str; 3]) -> Room {
     let mut tiles = [[Tile::Empty; 16]; 3];
     for (r, s) in rows.iter().enumerate() {
         let chars: Vec<char> = s.chars().collect();
@@ -136,7 +231,18 @@ fn room(name: &'static str, theme: Theme, gx: i32, gy: i32, rows: [&str; 3]) -> 
         open: [[0.0; 16]; 3],
         open_target: [[0.0; 16]; 3],
         loose_t: [[0.0; 16]; 3],
+        version: 0,
     }
+}
+
+pub fn item(room: usize, col: i32, row: i32, kind: ItemKind) -> Item {
+    Item { room, col, row, kind, taken: false }
+}
+pub fn spawn(room: usize, col: i32, row: i32, kind: EnemyKind) -> Spawn {
+    Spawn { room, col, row, kind }
+}
+pub fn task(text: &'static str, req: Req) -> TaskDef {
+    TaskDef { text, req }
 }
 
 impl Level {
@@ -220,100 +326,18 @@ impl Level {
     }
 }
 
-/// Mission 1: Castelo de Guimarães, 24 June 1128.
-///
-/// Map (gx, gy):
-///   y0:  K0 Muralha Oeste | K1 Adarve       | K2 Torre de Menagem | K3 Porta do Castelo
-///   y1:  H0 Torre Velha   | H1 Armaria      | H2 Capela           | H3 Grande Salão
-///   y2:  D0 Masmorra      | D1 Corredor     | D2 Sala da Espada   | D3 Portão de Ferro
-pub fn guimaraes() -> Level {
-    use Theme::*;
-    let rooms = vec![
-        // ---- dungeon (gy = 2)
-        room("MASMORRA", Dungeon, 0, 2, [
-            "################",
-            "#___t____  _____",
-            "#__t___________#",
-        ]),
-        room("CORREDOR DAS GRADES", Dungeon, 1, 2, [
-            "################",
-            "___^____~___  __",
-            "#_____t______P__",
-        ]),
-        room("SALA DA ESPADA", Dungeon, 2, 2, [
-            "###### ____p ###",
-            "__ _____________",
-            "______t________#",
-        ]),
-        room("PORTÃO DE FERRO", Dungeon, 3, 2, [
-            "########  ______",
-            "____|___________",
-            "################",
-        ]),
-        // ---- castle halls (gy = 1)
-        room("TORRE VELHA", Hall, 0, 1, [
-            "#______ ________",
-            "#___t___________",
-            "################",
-        ]),
-        room("ARMARIA", Hall, 1, 1, [
-            "################",
-            "___ ____~~______",
-            "#___t___________",
-        ]),
-        room("CAPELA", Hall, 2, 1, [
-            "################",
-            "_____t______  ##",
-            "____^^____~_____",
-        ]),
-        room("GRANDE SALÃO", Hall, 3, 1, [
-            "################",
-            "################",
-            "_P___t___P___ __",
-        ]),
-        // ---- ramparts and keep (gy = 0)
-        room("MURALHA OESTE", Rampart, 0, 0, [
-            "                ",
-            "#___ ___________",
-            "#__ ____t_______",
-        ]),
-        room("ADARVE", Rampart, 1, 0, [
-            "                ",
-            "_____^^____L____",
-            "_______t_______#",
-        ]),
-        room("TORRE DE MENAGEM", Keep, 2, 0, [
-            "################",
-            "_P____t____P____",
-            "################",
-        ]),
-        room("PORTA DO CASTELO", Keep, 3, 0, [
-            "################",
-            "_____t______D___",
-            "################",
-        ]),
-    ];
+/// Missions in chronological order.
+pub const MISSION_COUNT: usize = 8;
 
-    let items = vec![
-        Item { room: 0, col: 2, row: 1, kind: ItemKind::Potion, taken: false },
-        Item { room: 2, col: 9, row: 0, kind: ItemKind::Sword, taken: false },
-        Item { room: 5, col: 1, row: 2, kind: ItemKind::Key, taken: false },
-        Item { room: 6, col: 1, row: 2, kind: ItemKind::Potion, taken: false },
-        Item { room: 4, col: 13, row: 0, kind: ItemKind::LifePotion, taken: false },
-        Item { room: 8, col: 2, row: 1, kind: ItemKind::Banner, taken: false },
-        Item { room: 9, col: 13, row: 2, kind: ItemKind::Potion, taken: false },
-    ];
-
-    let spawns = vec![
-        Spawn { room: 7, col: 5, row: 2, kind: EnemyKind::Guard },
-        Spawn { room: 6, col: 8, row: 1, kind: EnemyKind::Guard },
-        Spawn { room: 4, col: 10, row: 1, kind: EnemyKind::Captain },
-        Spawn { room: 8, col: 12, row: 2, kind: EnemyKind::Guard },
-        Spawn { room: 9, col: 10, row: 2, kind: EnemyKind::Guard },
-        Spawn { room: 10, col: 11, row: 1, kind: EnemyKind::Count },
-    ];
-
-    let links = vec![PlateLink { room: 2, col: 11, row: 0, gate_room: 3, gate_col: 4, gate_row: 1 }];
-
-    Level { title: "CASTELO DE GUIMARÃES - 1128", rooms, items, spawns, links, start: (0, 3, 2) }
+pub fn mission(n: usize) -> Level {
+    match n {
+        0 => crate::missions::guimaraes(),
+        1 => crate::missions::lisboa(),
+        2 => crate::missions::tomar(),
+        3 => crate::missions::aljubarrota(),
+        4 => crate::missions::ceuta(),
+        5 => crate::missions::caravela(),
+        6 => crate::missions::cabo(),
+        _ => crate::missions::lisboa_sintra(),
+    }
 }
