@@ -1,0 +1,15 @@
+[package]
+name = "prince_of_portugal"
+version = "0.1.0"
+edition = "2021"
+description = "Prince of Portugal - a ZX Spectrum style cinematic platformer starring Afonso Henriques"
+
+[dependencies]
+macroquad = { version = "0.4", features = ["audio"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
