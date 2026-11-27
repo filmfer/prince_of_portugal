@@ -318,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "prince_of_portugal"
-version = "0.1.0"
+version = "0.3.0-beta.1"
 dependencies = [
  "macroquad",
 ]

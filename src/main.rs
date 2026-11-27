@@ -5,6 +5,7 @@ mod level;
 mod missions;
 mod paint;
 mod pix;
+mod profile;
 mod render;
 mod sound;
 mod splash;
@@ -16,6 +17,7 @@ use level::MISSION_COUNT;
 use macroquad::prelude::*;
 use pix::{c, cola, col, draw_phys, rgb, txt, txt_c, wrap, PH, PW, VH, VW};
 use render::{panel, Assets, RoomCache};
+use profile::{fmt_time, Player, Profiles, MAX_NAME, MAX_PLAYERS};
 use sound::{Audio, Sfx};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -31,6 +33,15 @@ enum Screen {
     GameOver,
     Victory,
     Ending,
+    Players,
+    NameEntry,
+    Confirm,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Ask {
+    Reset(usize),
+    Delete(usize),
 }
 
 const CONTROLS: [(&str, &str); 10] = [
@@ -79,22 +90,7 @@ fn confirm() -> bool {
 // progress
 // ---------------------------------------------------------------------------
 
-fn save_path() -> Option<std::path::PathBuf> {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    Some(std::path::PathBuf::from(home).join(".prince_of_portugal.sav"))
-}
-fn load_progress() -> usize {
-    save_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| s.trim().parse::<usize>().ok())
-        .unwrap_or(1)
-        .clamp(1, MISSION_COUNT)
-}
-fn save_progress(n: usize) {
-    if let Some(p) = save_path() {
-        let _ = std::fs::write(p, n.to_string());
-    }
-}
+// (player profiles and progress live in profile.rs)
 
 // ---------------------------------------------------------------------------
 // screens
@@ -176,7 +172,7 @@ fn marker_pos(m: &splash::Mission) -> Vec2 {
     vec2(m.cell.0 as f32 * 8.0 + 4.0, m.cell.1 as f32 * 8.0 + 4.0)
 }
 
-fn draw_map(s: &Pics, a: &Assets, ms: &MapState, unlocked: usize, t: f32) {
+fn draw_map(s: &Pics, a: &Assets, ms: &MapState, unlocked: usize, t: f32, pl: Option<&Player>) {
     draw_phys(&s.map, 0.0, 0.0, false, WHITE);
     let list = splash::missions();
     // route
@@ -197,6 +193,18 @@ fn draw_map(s: &Pics, a: &Assets, ms: &MapState, unlocked: usize, t: f32) {
         let r = if i == ms.sel { 3.0 + (t * 6.0).sin() * 0.6 } else { 2.2 };
         draw_circle(p.x, p.y, r + 0.8, col(c::INK));
         draw_circle(p.x, p.y, r, col(colr));
+        if let (Some(pl), Some(k)) = (pl, m.playable) {
+            if pl.completed(k) {
+                draw_line(p.x - 1.6, p.y, p.x - 0.4, p.y + 1.4, 0.8, col(c::B_WHITE));
+                draw_line(p.x - 0.4, p.y + 1.4, p.x + 1.8, p.y - 1.4, 0.8, col(c::B_WHITE));
+            }
+        }
+    }
+    if let Some(pl) = pl {
+        let label = format!("{}  {}/{}", pl.name, pl.completed_count(), MISSION_COUNT);
+        let w = pix::text_w(&label, 1.0) + 8.0;
+        panel(2.0, 2.0, w, 12.0);
+        txt(&label, 6.0, 5.0, 1.0, c::GOLD);
     }
     let bob = (t * 2.5).sin() * 0.8;
     let flip = list[ms.sel].cell.0 as f32 * 8.0 + 4.0 < ms.ship.x;
@@ -205,14 +213,23 @@ fn draw_map(s: &Pics, a: &Assets, ms: &MapState, unlocked: usize, t: f32) {
     panel(0.0, 144.0, 256.0, 48.0);
     txt_c("THE VOYAGES OF THE CARAVEL", 150.0, 1.0, c::GOLD);
     let m = &list[ms.sel];
+    let done = match (pl, m.playable) {
+        (Some(pl), Some(k)) => pl.best[k],
+        _ => None,
+    };
+    let best_line;
     let status = match m.playable {
+        Some(_) if done.is_some() => {
+            best_line = format!("COMPLETED - BEST {}   ENTER: PLAY AGAIN", fmt_time(done.unwrap()));
+            (best_line.as_str(), c::B_GREEN)
+        }
         Some(k) if k < unlocked => ("ENTER: SET SAIL", c::B_GREEN),
         Some(_) => ("LOCKED - COMPLETE THE PREVIOUS MISSION", rgb(200, 160, 120)),
         None => ("COMING SOON", rgb(150, 220, 240)),
     };
     txt_c(&format!("{}. {}", ms.sel + 1, m.name), 162.0, 1.0, c::B_WHITE);
     txt_c(status.0, 173.0, 1.0, status.1);
-    txt_c("< > CHOOSE    ESC: TITLE", 183.5, 0.5, rgb(200, 190, 170));
+    txt_c("< > CHOOSE    ESC: PLAYERS", 183.5, 0.5, rgb(200, 190, 170));
 }
 
 fn draw_briefing(g: &Game, t: f32) {
@@ -241,7 +258,7 @@ fn draw_briefing(g: &Game, t: f32) {
     }
 }
 
-fn draw_victory(g: &Game, a: &Assets, t: f32) {
+fn draw_victory(g: &Game, a: &Assets, t: f32, record: bool) {
     for y in 0..192 {
         let k = y as f32 / 192.0;
         draw_rectangle(0.0, y as f32, VW, 1.0, col(pix::mix(rgb(30, 40, 90), rgb(230, 150, 90), k)));
@@ -256,7 +273,12 @@ fn draw_victory(g: &Game, a: &Assets, t: f32) {
     txt_c(g.level.victory[0], 128.0, 1.0, rgb(150, 220, 240));
     txt_c(g.level.victory[1], 140.0, 1.0, c::B_WHITE);
     let secs = g.time as i32;
-    txt_c(&format!("TIME {:02}:{:02}", secs / 60, secs % 60), 156.0, 1.0, c::B_GREEN);
+    let tm = format!("TIME {:02}:{:02}", secs / 60, secs % 60);
+    if record && (t * 3.0) as i32 % 2 == 0 {
+        txt_c(&format!("{tm}  -  NEW RECORD!"), 156.0, 1.0, c::GOLD);
+    } else {
+        txt_c(&tm, 156.0, 1.0, c::B_GREEN);
+    }
     txt_c("ENTER: BACK TO THE CARAVEL", 172.0, 1.0, c::B_WHITE);
 }
 
@@ -315,6 +337,72 @@ fn draw_ending(a: &Assets, t: f32) {
     }
 }
 
+fn backdrop() {
+    for y in 0..192 {
+        let k = y as f32 / 192.0;
+        draw_rectangle(0.0, y as f32, VW, 1.0, col(pix::mix(rgb(24, 30, 70), rgb(12, 10, 18), k)));
+    }
+}
+
+fn draw_players(pr: &Profiles, sel: usize, a: &Assets, t: f32) {
+    backdrop();
+    panel(8.0, 6.0, 240.0, 180.0);
+    txt_c("WHO RIDES WITH AFONSO?", 14.0, 1.0, c::GOLD);
+    txt_c("CHOOSE YOUR PLAYER", 25.0, 1.0, rgb(150, 220, 240));
+    let rows = pr.players.len() + usize::from(pr.players.len() < MAX_PLAYERS);
+    for i in 0..rows {
+        let y = 40.0 + i as f32 * 14.0;
+        if i == sel {
+            draw_rectangle(14.0, y - 3.0, 228.0, 13.0, cola(c::GOLD, 0.25 + 0.1 * (t * 4.0).sin()));
+            txt(">", 17.0, y, 1.0, c::GOLD);
+        }
+        if let Some(p) = pr.players.get(i) {
+            txt(&p.name, 26.0, y, 1.0, if i == pr.current { c::B_WHITE } else { rgb(210, 205, 190) });
+            for m in 0..MISSION_COUNT {
+                let x = 118.0 + m as f32 * 8.0;
+                let colr = if p.completed(m) { c::GOLD } else { rgb(60, 56, 70) };
+                draw_rectangle(x, y, 6.0, 6.0, col(colr));
+                draw_rectangle_lines(x, y, 6.0, 6.0, 0.5, col(c::INK));
+            }
+            txt(&format!("{}/{}", p.completed_count(), MISSION_COUNT), 186.0, y, 1.0, rgb(150, 220, 240));
+        } else {
+            txt("+ NEW PLAYER", 26.0, y, 1.0, c::B_GREEN);
+        }
+    }
+    let shield = &a.props.shield_full;
+    draw_phys(shield, 226.0, 9.0, false, WHITE);
+    txt_c("ENTER: PLAY   N: NEW PLAYER   ESC: TITLE", 164.0, 0.5, c::B_WHITE);
+    txt_c("R: RESET ALL LEVELS   D: DELETE PLAYER", 174.0, 0.5, rgb(240, 170, 140));
+}
+
+fn draw_name_entry(buf: &str, err: &str, t: f32) {
+    backdrop();
+    panel(24.0, 50.0, 208.0, 92.0);
+    txt_c("NEW PLAYER", 58.0, 2.0, c::GOLD);
+    txt_c("TYPE YOUR NAME:", 80.0, 1.0, rgb(150, 220, 240));
+    draw_rectangle(50.0, 92.0, 156.0, 14.0, col(rgb(10, 8, 14)));
+    draw_rectangle_lines(50.0, 92.0, 156.0, 14.0, 1.0, col(c::GOLD_DK));
+    let cursor = if (t * 2.5) as i32 % 2 == 0 { "_" } else { "" };
+    txt(&format!("{buf}{cursor}"), 55.0, 96.0, 1.0, c::B_WHITE);
+    if !err.is_empty() {
+        txt_c(err, 112.0, 1.0, c::B_RED);
+    }
+    txt_c(&format!("MAX {MAX_NAME} LETTERS    ENTER: OK    ESC: CANCEL"), 128.0, 0.5, rgb(200, 190, 170));
+}
+
+fn draw_confirm(pr: &Profiles, ask: Ask, a: &Assets, sel: usize, t: f32) {
+    draw_players(pr, sel, a, t);
+    draw_rectangle(0.0, 0.0, VW, VH, Color::new(0.0, 0.0, 0.0, 0.55));
+    panel(20.0, 64.0, 216.0, 60.0);
+    let (q, name) = match ask {
+        Ask::Reset(i) => ("RESET ALL LEVELS OF", pr.players.get(i).map(|p| p.name.as_str()).unwrap_or("")),
+        Ask::Delete(i) => ("DELETE THE PLAYER", pr.players.get(i).map(|p| p.name.as_str()).unwrap_or("")),
+    };
+    txt_c(q, 72.0, 1.0, c::B_WHITE);
+    txt_c(&format!("{name}?"), 84.0, 2.0, c::GOLD);
+    txt_c("Y: YES      N: NO", 108.0, 1.0, rgb(240, 170, 140));
+}
+
 /// Spectrum-style loading stripes in the letterbox.
 fn draw_stripes(t: f32) {
     let (sw, sh) = (screen_width(), screen_height());
@@ -351,14 +439,19 @@ async fn main() {
     let mut cam = Camera2D::from_display_rect(Rect::new(0.0, 0.0, VW, VH));
     cam.render_target = Some(rt.clone());
 
-    let mut unlocked = load_progress();
+    let mut prof = Profiles::load();
+    let mut psel = prof.current;
+    let mut name_buf = String::new();
+    let mut name_err: &str = "";
+    let mut ask = Ask::Reset(0);
+    let mut new_record = false;
     let mut screen = Screen::Loading;
     let mut st = 0.0f32;
     let mut game = Game::new(0);
     let mut fullscreen = false;
     let mut tune_played = false;
     let list = splash::missions();
-    let mut map = MapState { sel: unlocked - 1, ship: marker_pos(&list[unlocked - 1]) };
+    let mut map = MapState { sel: prof.unlocked() - 1, ship: marker_pos(&list[prof.unlocked() - 1]) };
 
     // Developer aid: PRINCE_AUTOSHOT=<dir> saves screenshots of many screens and exits.
     let autoshot = std::env::var("PRINCE_AUTOSHOT").ok();
@@ -367,6 +460,8 @@ async fn main() {
         shots.push(("00_loading".into(), Screen::Loading, 0, None));
         shots.push(("01_title".into(), Screen::Title, 0, None));
         shots.push(("02_map".into(), Screen::Map, 0, None));
+        shots.push(("03_players".into(), Screen::Players, 0, None));
+        shots.push(("04_name".into(), Screen::NameEntry, 0, None));
         for m in 0..MISSION_COUNT {
             shots.push((format!("m{m}_briefing"), Screen::Briefing, m, None));
             for r in 0..level::mission(m).rooms.len() {
@@ -389,7 +484,7 @@ async fn main() {
             fullscreen = !fullscreen;
             set_fullscreen(fullscreen);
         }
-        if is_key_pressed(KeyCode::M) {
+        if is_key_pressed(KeyCode::M) && screen != Screen::NameEntry {
             audio.muted = !audio.muted;
         }
 
@@ -407,7 +502,14 @@ async fn main() {
                 }
                 if confirm() {
                     audio.play(Sfx::Blip);
-                    next = Screen::Map;
+                    if prof.players.is_empty() {
+                        name_buf.clear();
+                        name_err = "";
+                        next = Screen::NameEntry;
+                    } else {
+                        psel = prof.current;
+                        next = Screen::Players;
+                    }
                 } else if is_key_pressed(KeyCode::C) {
                     next = Screen::Controls;
                 }
@@ -430,14 +532,94 @@ async fn main() {
                 map.ship += (target - map.ship) * (dt * 3.0).min(1.0);
                 if confirm() && st > 0.3 {
                     if let Some(k) = list[map.sel].playable {
-                        if k < unlocked {
+                        if k < prof.unlocked() {
                             game = Game::new(k);
                             cache.clear();
                             next = Screen::Briefing;
                         }
                     }
                 } else if is_key_pressed(KeyCode::Escape) {
+                    psel = prof.current;
+                    next = Screen::Players;
+                }
+            }
+            Screen::Players => {
+                let rows = prof.players.len() + usize::from(prof.players.len() < MAX_PLAYERS);
+                let on_player = psel < prof.players.len();
+                if is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::S) {
+                    psel = (psel + 1) % rows.max(1);
+                    audio.play(Sfx::Blip);
+                } else if is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W) {
+                    psel = (psel + rows.max(1) - 1) % rows.max(1);
+                    audio.play(Sfx::Blip);
+                } else if (confirm() && !on_player || is_key_pressed(KeyCode::N)) && prof.players.len() < MAX_PLAYERS {
+                    name_buf.clear();
+                    name_err = "";
+                    next = Screen::NameEntry;
+                } else if confirm() && on_player && st > 0.2 {
+                    prof.current = psel;
+                    prof.save();
+                    let u = prof.unlocked();
+                    map = MapState { sel: u - 1, ship: marker_pos(&list[u - 1]) };
+                    audio.play(Sfx::Pickup);
+                    next = Screen::Map;
+                } else if is_key_pressed(KeyCode::R) && on_player {
+                    ask = Ask::Reset(psel);
+                    next = Screen::Confirm;
+                } else if (is_key_pressed(KeyCode::D) || is_key_pressed(KeyCode::Delete)) && on_player {
+                    ask = Ask::Delete(psel);
+                    next = Screen::Confirm;
+                } else if is_key_pressed(KeyCode::Escape) {
                     next = Screen::Title;
+                }
+            }
+            Screen::NameEntry => {
+                while let Some(ch) = get_char_pressed() {
+                    if profile::name_char_ok(ch) && name_buf.chars().count() < MAX_NAME {
+                        name_buf.extend(ch.to_uppercase());
+                        name_err = "";
+                    }
+                }
+                if is_key_pressed(KeyCode::Backspace) {
+                    name_buf.pop();
+                }
+                if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
+                    let clean = profile::clean_name(&name_buf);
+                    if clean.is_empty() {
+                        name_err = "PLEASE TYPE A NAME";
+                    } else if prof.exists(&clean) {
+                        name_err = "THAT NAME ALREADY EXISTS";
+                    } else if prof.add(&clean) {
+                        prof.save();
+                        psel = prof.current;
+                        map = MapState { sel: 0, ship: marker_pos(&list[0]) };
+                        audio.play(Sfx::Pickup);
+                        next = Screen::Map;
+                    } else {
+                        name_err = "NO ROOM FOR MORE PLAYERS";
+                    }
+                } else if is_key_pressed(KeyCode::Escape) {
+                    next = if prof.players.is_empty() { Screen::Title } else { Screen::Players };
+                }
+            }
+            Screen::Confirm => {
+                if is_key_pressed(KeyCode::Y) {
+                    match ask {
+                        Ask::Reset(i) => {
+                            if let Some(p) = prof.players.get_mut(i) {
+                                p.reset();
+                            }
+                        }
+                        Ask::Delete(i) => {
+                            prof.remove(i);
+                            psel = psel.min(prof.players.len().saturating_sub(1));
+                        }
+                    }
+                    prof.save();
+                    audio.play(Sfx::Door);
+                    next = if prof.players.is_empty() { Screen::Title } else { Screen::Players };
+                } else if is_key_pressed(KeyCode::N) || is_key_pressed(KeyCode::Escape) {
+                    next = Screen::Players;
                 }
             }
             Screen::Briefing => {
@@ -460,8 +642,9 @@ async fn main() {
                 }
                 match game.outcome {
                     Some(Outcome::Won) => {
-                        unlocked = unlocked.max((game.mission + 2).min(MISSION_COUNT));
-                        save_progress(unlocked);
+                        let secs = (game.time as u32).max(1);
+                        new_record = prof.player_mut().map(|p| p.complete(game.mission, secs)).unwrap_or(false);
+                        prof.save();
                         next = Screen::Victory;
                     }
                     Some(Outcome::Lost) => next = Screen::GameOver,
@@ -515,7 +698,10 @@ async fn main() {
             Screen::Loading => draw_loading(&pics, st),
             Screen::Title => draw_title(&pics, st),
             Screen::Controls => draw_controls(),
-            Screen::Map => draw_map(&pics, &assets, &map, unlocked, st),
+            Screen::Map => draw_map(&pics, &assets, &map, prof.unlocked(), st, prof.player()),
+            Screen::Players => draw_players(&prof, psel, &assets, st),
+            Screen::NameEntry => draw_name_entry(&name_buf, name_err, st),
+            Screen::Confirm => draw_confirm(&prof, ask, &assets, psel, st),
             Screen::Briefing => draw_briefing(&game, st),
             Screen::Playing | Screen::Tasks | Screen::Paused | Screen::GameOver => {
                 // aboard ship the whole view rocks gently with the waves
@@ -558,7 +744,7 @@ async fn main() {
                     _ => {}
                 }
             }
-            Screen::Victory => draw_victory(&game, &assets, st),
+            Screen::Victory => draw_victory(&game, &assets, st, new_record),
             Screen::Ending => draw_ending(&assets, st),
         }
 
@@ -626,6 +812,9 @@ async fn main() {
                     game.time = 3.0;
                     game.msg_t = 0.0;
                 }
+                if scr == Screen::NameEntry {
+                    while get_char_pressed().is_some() {}
+                }
                 screen = scr;
                 next = scr;
                 st = if scr == Screen::Loading { 4.4 } else { 5.0 };
@@ -635,6 +824,10 @@ async fn main() {
         }
 
         if next != screen {
+            if next == Screen::NameEntry {
+                // forget keys typed on earlier screens (N, Enter...)
+                while get_char_pressed().is_some() {}
+            }
             screen = next;
             st = 0.0;
         }

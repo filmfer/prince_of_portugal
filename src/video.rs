@@ -341,7 +341,7 @@ pub async fn make(out: Option<String>, test_dir: Option<String>, assets: &Assets
             Kind::Map => {
                 let target = marker_pos(&list[map.sel]);
                 map.ship += (target - map.ship) * (dt * 1.2);
-                draw_map(pics, assets, &map, MISSION_COUNT, st);
+                draw_map(pics, assets, &map, MISSION_COUNT, st, None);
             }
             Kind::Play { dir, climb_at, .. } => {
                 let inp = bot(&game, dir, climb_at, &mut climbed, frame);

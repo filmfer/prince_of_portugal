@@ -8,8 +8,14 @@ beeper sound. All graphics, sound and levels are original and generated in code.
 
 ## Missions
 
-Pick a mission on the world map, where the caravel sails between them. Finishing a
-mission unlocks the next one, and progress is saved in `~/.prince_of_portugal.sav`.
+After the title, choose a **player** or create a new one by typing a name (up to 8 players).
+Each player has their own progress: completed missions are marked on the world map with their
+**best time**, and finishing a mission faster shows **NEW RECORD!**. On the player screen:
+**N** creates a new player, **R** resets all levels of the selected player, and **D** deletes a
+player. Reset and delete ask for confirmation. Pick a mission on the world map, where the
+caravel sails between them; finishing a mission unlocks the next one. Progress is saved in
+`~/.prince_of_portugal.sav`, and an old save from an earlier version becomes a player
+called "PLAYER".
 
 | # | Mission | Setting | Goals |
 |---|---|---|---|
@@ -76,6 +82,7 @@ executables on every push.
 | `src/splash.rs` | title picture of Guimarães, world map, mission list |
 | `src/pix.rs` | colours, pixel buffer, 5×7 font smoothed with EPX (with Portuguese accents) |
 | `src/sound.rs` | beeper sound effects and title tune, synthesised as WAV; trailer soundtrack mixer |
+| `src/profile.rs` | player profiles: names, completed missions, best times, save file |
 | `src/video.rs` | 4K presentation video renderer (scripted scenes, subtitles, ffmpeg) |
 
 Rooms are drawn as ASCII in `missions.rs` (legend: `_` floor, `#` wall, `^` spikes, `~` loose floor,
