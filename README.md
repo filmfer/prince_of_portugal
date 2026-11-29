@@ -3,6 +3,11 @@
 **Um jogo de plataformas e espadas com D. Afonso Henriques, o primeiro Rei de Portugal.**
 Uma homenagem aos jogos de computador dos anos 80, feita por **FilMFer – Game Division**.
 
+> [!IMPORTANT]
+> **Este jogo é apenas uma prova de conceito.** Não é um produto finalizado nem comercial:
+> pode ter erros, o equilíbrio do jogo não está afinado e partes dele podem mudar ou desaparecer.
+> É distribuído gratuitamente, sem garantias e sem suporte.
+
 ![Ecrã de título: o castelo de Guimarães ao luar](docs/images/titulo.png)
 
 Oito missões levam-te de Guimarães, em 1128, à conquista de Lisboa e do Castelo dos Mouros, em 1147.
@@ -231,5 +236,13 @@ Para criar uma missão nova, basta desenhar salas novas nesse ficheiro. Para obt
 todos os ecrãs, corre `PRINCE_AUTOSHOT=<pasta> cargo run --release`.
 
 ---
+
+## Criador
+
+Criado por **filmfer** ([@filmfer](https://github.com/filmfer)), **FilMFer – Game Division**.
+
+O jogo é uma **prova de conceito** sem fins comerciais. Os acontecimentos e as figuras históricas
+servem de inspiração para uma aventura de fantasia: o jogo mistura épocas e lendas de propósito,
+e não é uma obra de história.
 
 **Prince of Portugal** © FilMFer – Game Division
