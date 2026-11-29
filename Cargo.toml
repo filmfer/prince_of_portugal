@@ -4,6 +4,7 @@ version = "0.3.0-beta.1"
 edition = "2021"
 description = "Prince of Portugal - a cinematic platformer starring Afonso Henriques (proof of concept)"
 authors = ["filmfer (FilMFer - Game Division)"]
+license = "MIT"
 
 [dependencies]
 macroquad = { version = "0.4", features = ["audio"] }

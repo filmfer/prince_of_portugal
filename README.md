@@ -245,4 +245,10 @@ O jogo é uma **prova de conceito** sem fins comerciais. Os acontecimentos e as 
 servem de inspiração para uma aventura de fantasia: o jogo mistura épocas e lendas de propósito,
 e não é uma obra de história.
 
-**Prince of Portugal** © FilMFer – Game Division
+## Licença
+
+O código é distribuído sob a **[licença MIT](LICENSE)**: podes usá-lo, copiá-lo, alterá-lo e
+distribuí-lo livremente, desde que mantenhas o aviso de copyright e a licença. Tal como o jogo,
+é fornecido "tal como está", sem qualquer garantia.
+
+**Prince of Portugal** © 2026 filmfer, FilMFer – Game Division
