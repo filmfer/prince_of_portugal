@@ -1,111 +1,235 @@
 # Prince of Portugal
 
-A cinematic platformer starring **Afonso Henriques**, first king of Portugal, in the
-spirit of 1980s computer games. It is rendered at 512×384 with shaded, outlined sprites,
-textured stone, plaster and wood, light from torches and lanterns, sky and sea, and
-smoothed pixel text. It still opens with a ZX Spectrum tape-loading intro and uses
-beeper sound. All graphics, sound and levels are original and generated in code.
+**Um jogo de plataformas e espadas com D. Afonso Henriques, o primeiro Rei de Portugal.**
+Uma homenagem aos jogos de computador dos anos 80, feita por **FilMFer – Game Division**.
 
-## Missions
+![Ecrã de título: o castelo de Guimarães ao luar](docs/images/titulo.png)
 
-After the title, choose a **player** or create a new one by typing a name (up to 8 players).
-Each player has their own progress: completed missions are marked on the world map with their
-**best time**, and finishing a mission faster shows **NEW RECORD!**. On the player screen:
-**N** creates a new player, **R** resets all levels of the selected player, and **D** deletes a
-player. Reset and delete ask for confirmation. Pick a mission on the world map, where the
-caravel sails between them; finishing a mission unlocks the next one. Progress is saved in
-`~/.prince_of_portugal.sav`, and an old save from an earlier version becomes a player
-called "PLAYER".
+Oito missões levam-te de Guimarães, em 1128, à conquista de Lisboa e do Castelo dos Mouros, em 1147.
+Pelo caminho passas por Tomar, Aljubarrota, Ceuta, uma caravela amotinada e o Cabo das Tormentas.
+É uma lenda: o primeiro rei viaja através dos séculos.
 
-| # | Mission | Setting | Goals |
-|---|---|---|---|
-| 1 | **Guimarães 1128**: the first castle | dungeon, halls, ramparts, keep (12 rooms) | sword, key, banner, defeat Count Trava, castle gate |
-| 2 | **Lisboa 1147**: the great siege | city walls, Alfama, cisterns, Moorish palace | key of the alcáçova, defeat the Alcaide, banner, tower gate |
-| 3 | **Tomar 1190**: the Knights Templar | the Templar castle and convent under Almohad siege; Master Gualdim Pais fights beside you | help the Templars hold the gate, key of the Charola, Templar relic, defeat the Almohad commander |
-| 4 | **Aljubarrota 1385**: the royal battle | battlefield with stakes and wolf pits, Castilian tents, the village; the **Forno da Padeira** bakery, where Brites de Almeida fights with her bread shovel | standard of Castile, defeat the Castilian champion, help the Padeira, chapel of São Jorge |
-| 5 | **Ceuta 1415**: the African fortress | a vertical climb from the beach to the Almina tower | key, governor's seal, defeat the governor, banner |
-| 6 | **A Caravela**: mutiny on board | inside the ship's hold and on deck; the view rocks with the waves | astrolabe, nautical chart, defeat the boatswain, helm |
-| 7 | **Cabo das Tormentas 1488** | a caravel in a tempest: rain, lightning, wind gusts on deck, a flooding hold, phantom sailors, and the **giant Adamastor** | compass, stone padrão, face Adamastor, round the Cape |
-| 8 | **Lisboa e Sintra 1147**: the final mission | the Tagus shore, a siege tower with a crusader ally, the walls of Lisboa, then the misty Serra de Sintra, its Moorish walls and cistern (10 rooms) | help the crusaders, key of the gate, defeat the Wali of Sintra, banner over the Castelo dos Mouros; closing credits |
+![Um combate em Aljubarrota, junto às covas de lobo](docs/images/gameplay.gif)
 
-Each mission has 8 rooms unless noted. Allies (the Templars, the Padeira) fight the enemies in their room.
+---
 
-The game ends with the conquest of **Lisboa and the Castelo dos Mouros (Sintra, 1147)**, followed by closing credits.
+## Descarregar e instalar
 
-Hazards: spikes, collapsing floors, falls, pressure plates, iron and locked gates.
-Enemies (guards, captains and a boss in each mission) parry and counter-attack.
+Os ficheiros estão na página de **[Releases](https://github.com/filmfer/prince_of_portugal/releases)**.
 
-## Controls
-
-| Key | Action |
+| Sistema | Ficheiro |
 |---|---|
-| ← → / A D | run |
-| Shift + arrow | careful step (safe on spikes) |
-| ↑ / W | jump, climb a ledge, open the gate |
-| ↑ while running | running jump |
-| ↓ / S | crouch |
-| Space / Z | sword strike |
-| X / Ctrl | parry |
-| Tab | mission tasks |
-| P / Esc | pause |
-| M / F11 | mute / fullscreen |
+| Mac com Apple Silicon (M1, M2, M3, M4), macOS 11 ou mais recente | `Prince_of_Portugal-…-macOS-AppleSilicon.dmg` |
+| Windows 10/11 em PC de 64 bits (Intel/AMD) | `Prince_of_Portugal-…-Windows-x64.exe` |
 
-## Build
+### Mac
 
-You need Rust (stable): https://rustup.rs
+1. Abre o `.dmg` e arrasta **Prince of Portugal** para a pasta **Aplicações**.
+2. A app ainda não está registada na Apple. Por isso, da primeira vez o macOS pode dizer que
+   ela está danificada e sugerir mover para o Lixo. **Não está danificada.** Abre o Terminal e
+   escreve, uma única vez:
+
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Prince of Portugal.app"
+   ```
+
+3. A partir daí, o jogo abre normalmente.
+
+### Windows
+
+Basta abrir o `.exe`; não é preciso instalar nada. Se o Windows mostrar "O Windows protegeu o
+seu PC", carrega em **Mais informações** e depois em **Executar mesmo assim**.
+
+---
+
+## Como se joga
+
+### O início
+
+1. **Ecrã de título:** carrega em **Enter**.
+2. **Escolhe o teu jogador** ou cria um novo, escrevendo o teu nome.
+3. **No mapa do mundo**, escolhe a missão com **← →** e carrega em **Enter**. A caravela navega até lá.
+4. **Lê a missão** e carrega em **Enter** para começar.
+
+| Escolher o jogador | O mapa das viagens |
+|---|---|
+| ![Ecrã de jogadores](docs/images/jogadores.png) | ![Mapa do mundo](docs/images/mapa.png) |
+
+### Teclas
+
+| Tecla | O que faz |
+|---|---|
+| **← →** (ou A, D) | correr |
+| **Shift + ← →** | andar com cuidado (seguro em cima dos espetos) |
+| **↑** (ou W) | saltar, trepar a um parapeito, abrir a porta de saída |
+| **↑ a correr** | salto longo, para atravessar buracos |
+| **↓** (ou S) | agachar |
+| **Espaço** (ou Z) | golpe de espada |
+| **X** (ou Ctrl) | defender (aparar o golpe do inimigo) |
+| **Tab** | ver as tarefas da missão |
+| **P** (ou Esc) | pausa |
+| **M** | som ligado/desligado |
+| **F11** | ecrã inteiro |
+
+### O objetivo
+
+Cada missão tem uma **lista de tarefas**: encontrar objetos, vencer o chefe inimigo,
+ajudar aliados… A tarefa seguinte aparece sempre em baixo, no ecrã. Quando estiverem todas
+feitas, a **porta de saída** abre-se e brilha. Vai até ela e carrega em **↑**.
+
+### Dicas
+
+- **Escudos = vidas.** Os escudos brancos com a cruz azul, em baixo à esquerda, são as tuas vidas.
+  Os escudos vermelhos, à direita, são as do inimigo com quem estás a lutar.
+- **Poções:** a vermelha recupera uma vida; a verde dá uma vida extra para sempre.
+- **Quedas:** cair um andar não magoa; dois andares tiram uma vida; três são fatais.
+- **Espetos e estacas:** se passares a correr, morres. Atravessa-os com **Shift** ou salta por cima.
+- **Chão que se desfaz:** algumas lajes tremem e caem pouco depois de as pisares.
+- **Portões de ferro:** abrem-se com uma placa escondida no chão. Os portões dourados precisam de chave.
+- **Em combate:** quando o inimigo levanta a espada, carrega em **X** para defender e depois
+  ataca com **Espaço**. Os chefes defendem-se melhor.
+- **Aliados:** os Templários, a Padeira e o cruzado lutam a teu lado.
+
+### Jogadores e recordes
+
+- Cada jogador guarda as **suas** missões completas e o **melhor tempo** de cada uma.
+- No mapa, as missões feitas têm um ✓ e mostram o recorde. Se fizeres melhor tempo, aparece **NEW RECORD!**
+- No ecrã de jogadores:
+  - **N** cria um jogador novo (até 8);
+  - **R** apaga o progresso do jogador escolhido;
+  - **D** elimina o jogador.
+
+  Para R e D, o jogo pede sempre confirmação.
+
+---
+
+## As 8 missões
+
+| | |
+|---|---|
+| ![Masmorra de Guimarães](docs/images/m1-masmorra.png) **1. Guimarães, 1128**<br>Preso na masmorra, Afonso recupera a espada, a chave e a bandeira e enfrenta o Conde Fernão Peres de Trava. | ![Combate com o Conde Trava](docs/images/m1-trava.png) **O Conde Trava**<br>O primeiro chefe espera-te na Torre de Menagem. |
+| ![Rua da Alfama](docs/images/m2-alfama.png) **2. Lisboa, 1147: o grande cerco**<br>Martim Moniz segura a porta. Atravessa a Alfama, as cisternas e o palácio do Alcaide. | ![Templários em Tomar](docs/images/m3-templarios.png) **3. Tomar, 1190: os Templários**<br>O Mestre Gualdim Pais luta a teu lado contra o cerco almóada. Salva a relíquia e chega à Charola. |
+| ![Campo de batalha de Aljubarrota](docs/images/m4-batalha.png) **4. Aljubarrota, 1385**<br>Estacas, covas de lobo e o exército de Castela. Captura o estandarte e vence o campeão castelhano. | ![O forno da Padeira](docs/images/m4-padeira.png) **O Forno da Padeira**<br>Brites de Almeida, de pá do forno na mão, expulsa os castelhanos escondidos no forno. |
+| ![Porta do Mar em Ceuta](docs/images/m5-ceuta.png) **5. Ceuta, 1415**<br>Uma subida da praia até ao alto da torre da Almina. | ![Mastro da caravela](docs/images/m6-caravela.png) **6. A Caravela: motim a bordo**<br>Do porão ao cesto da gávea, com o barco a balançar nas ondas. |
+| ![Adamastor na tempestade](docs/images/m7-adamastor.png) **7. Cabo das Tormentas, 1488**<br>Chuva, relâmpagos, rajadas de vento e o gigante Adamastor. | ![Muralha dos Mouros em Sintra](docs/images/m8-sintra.png) **8. Lisboa e Sintra, 1147: a missão final**<br>A torre de cerco com os cruzados, depois a serra de Sintra coberta de nevoeiro e o Castelo dos Mouros. |
+
+O jogo termina com a conquista do **Castelo dos Mouros** e um final com a história do primeiro rei.
+
+| Cada missão começa com um briefing | e o jogo acaba ao amanhecer |
+|---|---|
+| ![Briefing da missão 1](docs/images/briefing.png) | ![Ecrã final](docs/images/fim.png) |
+
+### A história por trás do jogo
+
+| Ano | O que aconteceu |
+|---|---|
+| **1128** | Na Batalha de São Mamede, perto de Guimarães, o jovem Afonso Henriques vence os nobres do Conde Fernão Peres de Trava e toma o governo do Condado Portucalense. |
+| **1147** | Com a ajuda dos cruzados a caminho da Terra Santa, conquista Lisboa após quatro meses de cerco. Diz a lenda que Martim Moniz morreu a segurar uma porta do castelo aberta. Logo a seguir rende-se o Castelo dos Mouros, em Sintra. |
+| **1160** | Gualdim Pais, Mestre dos Templários, funda o castelo de Tomar, que em 1190 resiste a um grande cerco almóada. |
+| **1385** | Em Aljubarrota, D. João I e Nuno Álvares Pereira vencem o exército de Castela, muito maior. A lenda conta que a padeira Brites de Almeida enfrentou com a pá do forno os soldados escondidos no seu forno. |
+| **1415** | Portugal conquista Ceuta, no Norte de África: começa a expansão portuguesa. |
+| **1488** | Bartolomeu Dias dobra o sul de África. Um século depois, Luís de Camões imagina as tempestades do cabo como o gigante Adamastor. |
+
+---
+
+## Como foi feito
+
+O jogo foi escrito em **[Rust](https://www.rust-lang.org/)**, com a biblioteca gráfica
+**[macroquad](https://macroquad.rs/)**. O mesmo código compila para Mac (Apple Silicon) e Windows (x64 e ARM64).
+
+**Não há um único ficheiro de imagem ou de som no jogo.** Tudo é gerado por código quando o jogo arranca:
+
+- **Personagens:** cada figura é desenhada a partir de "poses" (ângulos de pernas, braços, tronco e espada).
+  Depois recebe sombra, luz e contorno, para um aspeto de 16 bits. Os inimigos de cada missão,
+  os aliados e o gigante Adamastor vêm do mesmo sistema.
+- **Salas:** são escritas como texto. Por exemplo, `____^^___ ___P__` quer dizer chão, espetos, chão,
+  um buraco, chão e uma coluna. Um "pintor" transforma esse texto em pedra, estuque com azulejos,
+  madeira de navio, céu, mar e nevoeiro, com sombras e luz de tochas.
+- **Letras:** um tipo de letra próprio de 5×7 pontos, com acentos portugueses (ã, ç, é…),
+  suavizado com o algoritmo EPX.
+- **Som e música:** sintetizados em ondas quadradas, como o "beeper" do ZX Spectrum.
+- **O carregamento:** imita uma cassete do ZX Spectrum, com riscas coloridas na margem e a imagem
+  a aparecer linha a linha, como em 1984.
+
+| O arranque à moda do ZX Spectrum | O Adamastor na tempestade |
+|---|---|
+| ![Ecrã de carregamento](docs/images/carregamento.png) | ![Adamastor](docs/images/m7-adamastor.png) |
+
+### Testes
+
+`cargo test --release` corre 12 testes automáticos:
+
+- trepar, saltar buracos, espetos, quedas, placas e portões, portões com chave;
+- o combate com o chefe de cada missão;
+- os jogadores e os recordes;
+- um **teste que percorre todas as missões** e confirma que todos os objetos, todos os chefes e a
+  saída se conseguem alcançar a partir do início.
+
+### Compilar a partir do código
+
+É preciso o Rust (versão estável): https://rustup.rs
 
 ```sh
-cargo run --release      # play
-cargo test --release     # gameplay tests (climbing, traps, combat, victory)
+cargo run --release      # jogar
+cargo test --release     # correr os testes
 ```
 
-| Platform | Target | Notes |
-|---|---|---|
-| macOS Apple Silicon | `aarch64-apple-darwin` | `cargo build --release` on the Mac |
-| Windows x86-64 | `x86_64-pc-windows-msvc` | needs Visual Studio Build Tools (C++) |
-| Windows ARM64 | `aarch64-pc-windows-msvc` | `rustup target add aarch64-pc-windows-msvc`, then `cargo build --release --target aarch64-pc-windows-msvc` (needs the MSVC ARM64 build tools) |
-
-The GitHub Actions workflow in `.github/workflows/build.yml` builds and uploads all three
-executables on every push.
-
-## Code layout
-
-| File | Contents |
+| Para | Comando |
 |---|---|
-| `src/main.rs` | window, Spectrum border and scaling, screens (loading, title, briefing, game, map) |
-| `src/game.rs` | physics, climbing, traps, combat, enemy AI, mission tasks; tests (including a check that every mission can be completed) |
-| `src/level.rs` | tiles, rooms, items, enemies and task definitions |
-| `src/missions.rs` | the four missions, rooms drawn as ASCII |
-| `src/paint.rs` | pre-renders each room at 2× (stone, plaster and azulejos, planks, sky, sea, sails, shadows) |
-| `src/render.rs` | live drawing: torches and glow, gates, items, actors, sparks, status bar |
-| `src/sprites.rs` | pose-based shaded character sprites for 4 factions, items, caravel |
-| `src/splash.rs` | title picture of Guimarães, world map, mission list |
-| `src/pix.rs` | colours, pixel buffer, 5×7 font smoothed with EPX (with Portuguese accents) |
-| `src/sound.rs` | beeper sound effects and title tune, synthesised as WAV; trailer soundtrack mixer |
-| `src/profile.rs` | player profiles: names, completed missions, best times, save file |
-| `src/video.rs` | 4K presentation video renderer (scripted scenes, subtitles, ffmpeg) |
+| DMG para Mac Apple Silicon | `sh scripts/package_macos.sh` |
+| `.exe` para Windows x64 (compilado no Mac) | `sh scripts/build_windows.sh` (precisa de `brew install rustup mingw-w64`) |
+| Windows x64 e ARM64 nativos | `cargo build --release --target x86_64-pc-windows-msvc` ou `aarch64-pc-windows-msvc` num PC com Windows |
 
-Rooms are drawn as ASCII in `missions.rs` (legend: `_` floor, `#` wall, `^` spikes, `~` loose floor,
-`|` gate, `L` locked gate, `p` plate, `D` exit door, `t` torch or lantern, `w` window,
-`P` pillar, mast, lance or stone cross, `b` barrels, `o` bread oven), so new missions are easy to add.
+Os ficheiros ficam na pasta `dist/`. A cada envio para o GitHub, o workflow em
+`.github/workflows/build.yml` compila as três versões automaticamente.
 
-Developer aid: `PRINCE_AUTOSHOT=<dir> cargo run --release` saves screenshots of every
-screen and exits.
-
-## Presentation video (4K)
+### Vídeo de apresentação em 4K
 
 ```sh
 PRINCE_VIDEO=dist/Prince_of_Portugal_Trailer_4K.mp4 cargo run --release
 ```
 
-This renders an 82-second 3840×2160 trailer at 30 fps with the game engine itself:
-- a FilMFer – Game Division card;
-- the Spectrum tape-loading screen and the title;
-- two scripted shots from each of the 8 missions;
-- the world map, with the caravel sailing home to Lisboa;
-- an end card.
+Gera um trailer de 82 segundos em 3840×2160, filmado pelo próprio motor do jogo:
+- o cartão da FilMFer – Game Division;
+- o carregamento à Spectrum e o título;
+- duas cenas de cada missão;
+- o mapa e o final.
 
-History subtitles are burned in, and also included as a separate subtitle track and an `.srt`
-file. The soundtrack is built from the game's own beeper music and effects. It needs `ffmpeg`
-and uses the macOS Georgia font for titles and subtitles.
-`PRINCE_VIDEO_TEST=<dir>` saves a few sample frames as PNG instead.
+Tem legendas com a história de cada época e som feito com a música e os efeitos do jogo.
+Precisa do `ffmpeg`.
+
+### Organização do código
+
+| Ficheiro | O que contém |
+|---|---|
+| `src/main.rs` | janela, ecrãs (carregamento, título, jogadores, mapa, briefing, jogo, final) |
+| `src/game.rs` | física, trepar, armadilhas, combate, inteligência dos inimigos e aliados, tarefas, testes |
+| `src/level.rs` | tipos de chão, salas, objetos, inimigos, tarefas |
+| `src/missions.rs` | as 8 missões, com as salas escritas em texto |
+| `src/paint.rs` | o "pintor" das salas (pedra, azulejos, madeira, céu, mar, nevoeiro, sombras) |
+| `src/render.rs` | o que se mexe: tochas, portões, objetos, personagens, faíscas, chuva, barra de estado |
+| `src/sprites.rs` | personagens geradas a partir de poses, objetos, a caravela |
+| `src/splash.rs` | imagem de título, mapa do mundo, lista de missões |
+| `src/pix.rs` | cores, imagens em memória, o tipo de letra com acentos |
+| `src/sound.rs` | efeitos sonoros, música e banda sonora do vídeo |
+| `src/profile.rs` | jogadores, missões completas, recordes, ficheiro de gravação |
+| `src/video.rs` | o gerador do vídeo em 4K |
+
+Legenda das salas em `missions.rs`:
+
+| Carácter | Significado | Carácter | Significado |
+|---|---|---|---|
+| `_` | chão | `\|` | portão de ferro |
+| `#` | parede | `L` | portão com chave |
+| `^` | espetos | `p` | placa no chão |
+| `~` | chão que cai | `D` | porta de saída |
+| `t` | tocha ou lanterna | `w` | janela |
+| `P` | coluna, mastro, lança ou cruzeiro | `b` | barris |
+| `o` | forno de pão | | |
+
+Para criar uma missão nova, basta desenhar salas novas nesse ficheiro. Para obter capturas de
+todos os ecrãs, corre `PRINCE_AUTOSHOT=<pasta> cargo run --release`.
+
+---
+
+**Prince of Portugal** © FilMFer – Game Division
